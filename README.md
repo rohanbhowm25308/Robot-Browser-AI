@@ -222,8 +222,6 @@ consider giving the repository a star.
 **Where Artificial Intelligence Meets the Future of Browsing.**
 
 Built with Python · Flask · Artificial Intelligence ·
-Data Analytics · Intelligent Automation
-
-**© Rohan Bhowmik**
+Data Science · Intelligent Automation
 
 </div>
