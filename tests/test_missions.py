@@ -57,3 +57,10 @@ def test_mission_input_validation(client):
     from conftest import H_
     assert client.post("/api/missions", headers=H_, json={"prompt": "hi"}).status_code == 400 and client.post("/api/agent", headers=H_, json={"goal": "x"}).status_code == 400
     assert client.post("/api/agent", headers=H_, json={"goal": "open the page and read it", "start_url": "http://127.0.0.1/"}).status_code == 400
+
+def test_restart_marks_interrupted_missions_so_nothing_waits_on_a_dead_agent(appm):
+    import json
+    a = appm.new_mission("Research 2 payroll tools please"); b = appm.new_agent_mission("open the page and read heading", "", 5, None)
+    appm.save_m(a, status="running"); appm.save_m(b, status="awaiting_user", plan={**appm.get_m(b)["plan"], "checkpoint": {"step": 2, "url": "http://x/", "hist": []}})
+    appm.recover_after_restart()
+    assert appm.get_m(a)["status"] == "failed" and appm.get_m(b)["status"] == "incomplete" and any(l["step"] == "interrupted" for l in appm.get_m(b)["log"])

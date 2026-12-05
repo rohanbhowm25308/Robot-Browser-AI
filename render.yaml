@@ -11,11 +11,21 @@ services:
         value: 3.12.7
       - key: HOSTED
         value: "1"
+      - key: HEADLESS
+        value: "true"
+      - key: PUBLIC_DEMO
+        value: "0"
+      - key: ALLOW_PRIVATE_FETCH
+        value: "0"
       - key: BROWSER_MODE
         value: requests
-      - key: PUBLIC_DEMO
+      - key: AUTH_ACCOUNTS
         value: "1"
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
       - key: GROQ_API_KEY
         sync: false
-      - key: SESSION_SECRET
+      - key: SECRET_KEY
         generateValue: true

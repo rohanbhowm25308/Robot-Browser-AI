@@ -1,7 +1,12 @@
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const icons=()=>window.lucide&&lucide.createIcons();
-async function api(p,o={}){o.headers={"X-RB":"1",...(o.headers||{})};const r=await fetch(p,o);let j={};try{j=await r.json()}catch{}if(!r.ok)throw new Error(j.error||("HTTP "+r.status));return j}
+let expired=false;
+async function api(p,o={}){
+ o.headers={"X-RB":"1",...(o.headers||{})};const ac=new AbortController();const timer=setTimeout(()=>ac.abort(),125000);
+ try{const r=await fetch(p,{...o,signal:ac.signal});let j={};try{j=await r.json()}catch{}if(r.status===401&&!expired){expired=true;location.replace("/")}if(!r.ok)throw new Error(j.error||("HTTP "+r.status));return j}
+ catch(e){if(e.name==="AbortError")throw new Error("The request timed out. Please retry.");throw e}finally{clearTimeout(timer)}
+}
 const post=(p,b)=>api(p,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b||{})});
 const md=t=>esc(t).replace(/```(?:\w+)?\n?([\s\S]*?)```/g,"<pre>$1</pre>").replace(/^### (.*)$/gm,"<h4>$1</h4>").replace(/^## (.*)$/gm,"<h3>$1</h3>").replace(/^# (.*)$/gm,"<h2>$1</h2>").replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/`([^`]+)`/g,"<code>$1</code>").replace(/^[-*] (.*)$/gm,"• $1").replace(/\n/g,"<br>");
 const NAV=[["home","Home","home"],["browser","Browser","globe"],["chat","AI Chat","message-square"],["missions","Missions","list-checks"],["research","Research","search"],["code","Code Surgeon","code-xml"],["gtm","GTM Architect","bar-chart-3"],["busted","BUSTED AI","shield-alert"],["-"],["history","History","clock"],["downloads","Downloads","download"],["bookmarks","Bookmarks","bookmark"],["settings","Settings","settings"]];
@@ -11,8 +16,8 @@ $("#qs").innerHTML=QS.map((q,i)=>`<div class="fc" data-q="${i}"><i data-lucide="
 $("#pills").innerHTML=["Search","Research","Create","Analyze","Automate"].map(p=>`<button data-p="${p}"><i data-lucide="${{Search:"search",Research:"book-open",Create:"pen-square",Analyze:"bar-chart-2",Automate:"play"}[p]}"></i>${p}</button>`).join("");
 const SUG=["Research 3 AI startups and create a spreadsheet","Analyze this website","Create a marketing plan","Find and fix code issues","Help me automate a task"];
 $("#sugg").innerHTML=SUG.map(s=>`<button>${esc(s)}</button>`).join("");
-let CUR=null,POLL=null;const LOAD={};
-function go(v){$$(".view").forEach(s=>s.classList.toggle("on",s.id=="v-"+v));$$("#nav a").forEach(a=>a.classList.toggle("on",a.dataset.view==v));if(v!="missions")clearInterval(POLL);LOAD[v]&&LOAD[v]();icons()}
+let CUR=null,POLL=null,missionBusy=null,missionListAt=0;const LOAD={};
+function go(v){$$(".view").forEach(s=>s.classList.toggle("on",s.id=="v-"+v));$$("#nav a").forEach(a=>a.classList.toggle("on",a.dataset.view==v));if(v!="missions"){clearTimeout(POLL);POLL=null}if(LOAD[v])Promise.resolve(LOAD[v]()).catch(e=>{if(typeof errorBox==="function")errorBox(e.message);else console.warn(e.message)});icons()}
 document.addEventListener("click",e=>{const a=e.target.closest("[data-view],[data-go]");if(a)go(a.dataset.view||a.dataset.go)});
 $("#toggleSide").onclick=()=>document.body.classList.toggle("noside");$("#toggleComp").onclick=()=>document.body.classList.toggle("nocomp");
 // ----- chat -----
@@ -21,8 +26,8 @@ function renderChat(){$$(".msgs").forEach(m=>{m.innerHTML=CHAT.map(x=>`<div clas
 const MISSION_RE=/(research|compare|spreadsheet|excel|report).*/i;
 async function say(text){text=text.trim();if(!text)return;
  if(MISSION_RE.test(text)&&/(research|compare)/i.test(text)){CHAT.push({r:"u",c:text},{r:"a",c:"That looks like a multi-step research task. I created a plan for you to review — nothing runs until you approve."});renderChat();return startMission(text)}
- CHAT.push({r:"u",c:text});CHAT.push({r:"a",c:"Thinking..."});renderChat();
- try{const j=await post("/api/chat",{use_memory:localStorage.getItem("memon")=="1",messages:CHAT.slice(0,-1).map(x=>({role:x.r=="u"?"user":"assistant",content:x.c}))});CHAT[CHAT.length-1].c=j.reply}catch(e){CHAT[CHAT.length-1].c="Error: "+e.message}renderChat()}
+ CHAT.push({r:"u",c:text});const pending={r:"a",c:"Thinking...",pending:true};CHAT.push(pending);renderChat();
+ try{const j=await post("/api/chat",{use_memory:localStorage.getItem("memon")=="1",messages:CHAT.filter(x=>!x.pending).map(x=>({role:x.r=="u"?"user":"assistant",content:x.c}))});pending.c=j.reply}catch(e){pending.c="Error: "+e.message}finally{pending.pending=false;renderChat()}}
 $$(".chatform").forEach(f=>f.onsubmit=e=>{e.preventDefault();const i=$("input",f);const t=i.value;i.value="";say(t)});
 $("#cmdForm").onsubmit=e=>{e.preventDefault();const t=$("#cmdIn").value;$("#cmdIn").value="";if(/^(https?:\/\/|www\.)/i.test(t.trim()))return openUrl(t.trim());say(t)};
 $("#sugg").onclick=e=>{if(e.target.tagName=="BUTTON")say(e.target.textContent)};
@@ -41,9 +46,9 @@ $$(".mic").forEach(b=>b.onclick=()=>{if(rec&&rec.state=="recording"){rec.stop();
   srObj.onend=()=>{srObj=null;micState(false)};
   try{srObj.start();micState(true);note("Listening... speak now.")}catch(e){srObj=null;whisper()}}else whisper()});
 // ----- screenshot -----
-$$(".shot").forEach(i=>i.onchange=async()=>{const f=i.files[0];if(!f)return;CHAT.push({r:"u",c:"[Screenshot] "+f.name},{r:"a",c:"Analyzing screenshot..."});renderChat();
+$$(".shot").forEach(i=>i.onchange=async()=>{const f=i.files[0];if(!f)return;const pending={r:"a",c:"Analyzing screenshot...",pending:true};CHAT.push({r:"u",c:"[Screenshot] "+f.name},pending);renderChat();
  const fd=new FormData();fd.append("file",f);fd.append("prompt",$("#cmdIn").value||"Describe this screenshot and list the actions a browser agent could take.");
- try{const j=await api("/api/vision",{method:"POST",body:fd});CHAT[CHAT.length-1].c=j.reply+"\n\n(These are suggestions. Nothing was executed.)"}catch(e){CHAT[CHAT.length-1].c="Error: "+e.message}renderChat();i.value=""});
+ try{const j=await api("/api/vision",{method:"POST",body:fd});pending.c=j.reply+"\n\n(These are suggestions. Nothing was executed.)"}catch(e){pending.c="Error: "+e.message}finally{pending.pending=false;renderChat();i.value=""}});
 $$(".bfile").forEach(i=>i.onchange=()=>{if(i.files[0]){go("busted");bustedUpload(i.files[0]);i.value=""}});
 // ----- browser -----
 let HIST=[],HI=-1;
@@ -65,12 +70,19 @@ $("#bms").onclick=e=>{const o=e.target.closest("[data-open]");if(o)openUrl(o.dat
 // ----- missions -----
 const statusBadge=s=>`<span class="badge b-${s}">${s.replace(/_/g," ")}</span>`;
 async function missionRows(el,limit){try{const l=await api("/api/missions");el.innerHTML=l.slice(0,limit||99).map(m=>`<div class="tr" data-m="${m.id}"><b>${esc(m.name)}</b><span class="muted">${esc(m.prompt.slice(0,70))}</span>${statusBadge(m.status)}<small>${esc(m.created)}</small></div>`).join("")||'<p class="muted">No missions yet. Start one from Research. Only real, backend-recorded missions appear here.</p>';return l}catch(e){el.textContent=e.message}}
-LOAD.home=()=>missionRows($("#recent"),4);LOAD.history=()=>missionRows($("#hist"));LOAD.missions=async()=>{await missionRows($("#mlist"));if(CUR)renderMission()};
+LOAD.home=()=>missionRows($("#recent"),4);LOAD.history=()=>missionRows($("#hist"));LOAD.missions=async()=>{await missionRows($("#mlist"));missionListAt=Date.now();if(CUR)renderMission()};
 document.addEventListener("click",e=>{const m=e.target.closest("[data-m]");if(m)openMission(m.dataset.m)});
 async function startMission(p,c){try{const j=await post("/api/missions",{prompt:p,council:c||"full"});openMission(j.id)}catch(e){$("#rErr").textContent=e.message;go("research")}}
 $("#rGo").onclick=()=>{$("#rErr").textContent="";startMission($("#rPrompt").value,$("#rCouncil").value)};
-function openMission(id){CUR=id;go("missions");renderMission();clearInterval(POLL);POLL=setInterval(renderMission,1500)}
-async function renderMission(){if(!CUR)return;let m;try{m=await api("/api/missions/"+CUR)}catch(e){return}missionRows($("#mlist"));
+function openMission(id){CUR=id;clearTimeout(POLL);POLL=null;go("missions")}
+function scheduleMission(){clearTimeout(POLL);if(CUR&&$("#v-missions").classList.contains("on"))POLL=setTimeout(renderMission,1800)}
+async function renderMission(){
+ if(!CUR||!$("#v-missions").classList.contains("on"))return;
+ if(document.hidden||missionBusy){scheduleMission();return}
+ const id=CUR;missionBusy=id;let m;
+ try{m=await api("/api/missions/"+id)}catch(e){if(id===CUR)$("#mdetail").textContent=e.message;scheduleMission();return}finally{missionBusy=null}
+ if(id!==CUR||!$("#v-missions").classList.contains("on")){scheduleMission();return}
+ if(Date.now()-missionListAt>4500){missionListAt=Date.now();missionRows($("#mlist"))}
  const s=m.status,p=m.plan,live=["running","paused","awaiting_user"].includes(s);
  const btn=(a,l,c="")=>`<button class="btn ${c}" data-act="${a}">${l}</button>`;
  let ctl=s=="awaiting_approval"?btn("approve","Approve & run","pri")+btn("cancel","Reject","red"):s=="running"?btn("pause","Pause / take over")+btn("cancel","Cancel","red"):s=="paused"?btn("resume","Resume","pri")+btn("cancel","Cancel","red"):s=="awaiting_user"?btn("allow","Allow","pri")+btn("deny","Deny","red")+btn("cancel","Cancel","red"):(s=="incomplete"||s=="failed")&&p.checkpoint?btn("continue","Continue from checkpoint (+12 steps)","pri")+btn("fork","Fork with changes"):btn("fork","Fork with changes");
@@ -80,16 +92,20 @@ async function renderMission(){if(!CUR)return;let m;try{m=await api("/api/missio
  ${p.pending&&s=="awaiting_user"?`<div class="iss red"><b>Waiting for your decision:</b> ${esc(p.pending.text)}</div>`:""}${ctl}${s=="paused"&&last?` <a class="btn" target="_blank" rel="noopener" href="${esc(last.url)}">Open current page myself</a>`:""}
  ${m.artifact?`<p><a class="btn pri" href="/api/files/${esc(m.artifact)}">Download ${esc(m.artifact)}</a></p>`:""}
  <h4>Proof of work (replayable timeline)</h4><div class="tl">${m.log.map(l=>`<div class="${l.status}"><b>${esc(l.step)}</b> ${esc(l.msg)}<small>${esc(l.t)}${l.url?` · <a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.url.slice(0,60))}</a>`:""}</small>${l.shot?`<img class="thumb" src="/api/files/${esc(l.shot)}">`:""}</div>`).join("")||'<small class="muted">Nothing executed yet.</small>'}</div>`;
- renderPlanTab(m);if(!live&&s!="awaiting_approval")clearInterval(POLL)}
-$("#mdetail").onclick=async e=>{const b=e.target.closest("[data-act]");if(!b)return;try{if(b.dataset.act=="fork"){const q=prompt("Edit the task for the forked mission:",$("#mdetail p.muted").textContent);if(!q)return;const as=prompt("Optional: what should change? (e.g. assume a premium audience, India only, pricing under $50)","")||"";const j=await post(`/api/missions/${CUR}/fork`,{prompt:q,assumptions:as});return openMission(j.id)}
- await post(`/api/missions/${CUR}/${b.dataset.act}`);renderMission();clearInterval(POLL);POLL=setInterval(renderMission,1500)}catch(er){alert(er.message)}};
+ renderPlanTab(m);clearTimeout(POLL);POLL=null;if(live)scheduleMission();else if(s!=="awaiting_approval")missionRows($("#mlist"))}
+$("#mdetail").onclick=async e=>{const b=e.target.closest("[data-act]");if(!b)return;const act=b.dataset.act,id=CUR;b.disabled=true;
+ try{
+  if(act=="fork"){const r=await formBox({title:"Fork this mission",message:"Creates a new mission from this one with your changes. Nothing runs until you approve the new plan.",fields:[{name:"prompt",label:"Task",type:"textarea",value:$("#mdetail p.muted").textContent,required:true},{name:"assumptions",label:"What should change? (optional)",placeholder:"e.g. assume a premium audience, India only, pricing under $50"}],submitLabel:"Create fork"});if(!r)return;const j=await post(`/api/missions/${CUR}/fork`,{prompt:r.prompt,assumptions:r.assumptions||""});return openMission(j.id)}
+  if(act=="cancel"&&b.textContent.trim()=="Cancel"&&!await confirmBox({title:"Cancel this mission?",message:"The agent stops at the next safe point. Anything already done stays done.",confirmLabel:"Cancel mission",cancelLabel:"Keep running",danger:true}))return;
+  await post(`/api/missions/${id}/${act}`);if(CUR===id)renderMission()
+ }catch(er){errorBox(er.message)}finally{b.disabled=false}};
 function renderPlanTab(m){$("#tab-plan").innerHTML=`<div class="card"><b>${esc(m.name)}</b><br>${statusBadge(m.status)}<ol>${(m.plan.steps||[]).map(x=>`<li>${esc(x)}</li>`).join("")}</ol><button class="btn" data-m="${m.id}">Open mission</button></div>`}
 $("#tab-plan").innerHTML='<p class="muted">No active plan. Start a research mission to see its steps here.</p>';
 // ----- code -----
-$("#cGo").onclick=async()=>{$("#cErr").textContent="";$("#cOut").innerHTML="Analyzing...";try{const j=await post("/api/code",{code:$("#cCode").value,lang:$("#cLang").value,task:$("#cTask").value,tests:$("#cTests").value,run:$("#cRun").checked});
- $("#cOut").innerHTML=`<p>${esc(j.summary)}</p>${j.verdict?`<div class="iss ${j.verdict_ok?"green":"yellow"}"><b>${esc(j.verdict)}</b> <small>(tests: ${esc(j.tests_source)})</small><pre>Original: ${esc(j.test_original?.status)}\n${esc(j.test_original?.output)}\n\nFixed: ${esc(j.test_fixed?.status)}\n${esc(j.test_fixed?.output)}</pre></div>`:`<div class="iss gray"><b>Not verified by tests.</b> Syntax checks and AI review are not proof. Tick "Run tests" to verify.</div>`}${(j.issues||[]).map(i=>`<div class="iss yellow"><b>${esc(i.severity||"")}</b> line ${esc(i.line??"?")}: ${esc(i.problem)}<br>Fix: ${esc(i.fix)}</div>`).join("")}${j.original_syntax?`<p>Syntax check (real <code>ast.parse</code>): original = ${esc(j.original_syntax)}, fixed = ${esc(j.fixed_syntax)}</p>`:""}<h4>Diff (review before applying)</h4><pre>${esc(j.diff||"No changes")}</pre><h4>Fixed code</h4><pre>${esc(j.fixed_code)}</pre><h4>Tests used</h4><pre>${esc(j.tests||"")}</pre>`}catch(e){$("#cOut").innerHTML="";$("#cErr").textContent=e.message}};
+$("#cGo").onclick=async()=>{const button=$("#cGo");button.disabled=true;$("#cErr").textContent="";$("#cOut").innerHTML="Analyzing...";try{const j=await post("/api/code",{code:$("#cCode").value,lang:$("#cLang").value,task:$("#cTask").value,tests:$("#cTests").value,run:$("#cRun").checked});
+ $("#cOut").innerHTML=`<p>${esc(j.summary)}</p>${j.verdict?`<div class="iss ${j.verdict_ok?"green":"yellow"}"><b>${esc(j.verdict)}</b> <small>(tests: ${esc(j.tests_source)})</small><pre>Original: ${esc(j.test_original?.status)}\n${esc(j.test_original?.output)}\n\nFixed: ${esc(j.test_fixed?.status)}\n${esc(j.test_fixed?.output)}</pre></div>`:`<div class="iss gray"><b>Not verified by tests.</b> Syntax checks and AI review are not proof. Tick "Run tests" to verify.</div>`}${(j.issues||[]).map(i=>`<div class="iss yellow"><b>${esc(i.severity||"")}</b> line ${esc(i.line??"?")}: ${esc(i.problem)}<br>Fix: ${esc(i.fix)}</div>`).join("")}${j.original_syntax?`<p>Syntax check (real <code>ast.parse</code>): original = ${esc(j.original_syntax)}, fixed = ${esc(j.fixed_syntax)}</p>`:""}<h4>Diff (review before applying)</h4><pre>${esc(j.diff||"No changes")}</pre><h4>Fixed code</h4><pre>${esc(j.fixed_code)}</pre><h4>Tests used</h4><pre>${esc(j.tests||"")}</pre>`}catch(e){$("#cOut").innerHTML="";$("#cErr").textContent=e.message}finally{button.disabled=false}};
 // ----- gtm -----
-$("#gGo").onclick=async()=>{$("#gErr").textContent="";$("#gOut").textContent="Building plan...";try{const j=await post("/api/gtm",{product:$("#gIn").value});$("#gOut").innerHTML=md(j.markdown)+`<p><a class="btn pri" href="/api/files/${esc(j.file)}">Download .md</a></p>`}catch(e){$("#gOut").innerHTML="";$("#gErr").textContent=e.message}};
+$("#gGo").onclick=async()=>{const button=$("#gGo");button.disabled=true;$("#gErr").textContent="";$("#gOut").textContent="Building plan...";try{const j=await post("/api/gtm",{product:$("#gIn").value});$("#gOut").innerHTML=md(j.markdown)+`<p><a class="btn pri" href="/api/files/${esc(j.file)}">Download .md</a></p>`}catch(e){$("#gOut").innerHTML="";$("#gErr").textContent=e.message}finally{button.disabled=false}};
 // ----- BUSTED -----
 let BR=null;const LBL={green:"Verified",red:"Confirmed error",yellow:"Suspicious / review",gray:"Cannot verify"};
 function showBusted(r){BR=r;const cnt=s=>r.checks.filter(c=>c.status==s).length;
@@ -99,10 +115,21 @@ function showBusted(r){BR=r;const cnt=s=>r.checks.filter(c=>c.status==s).length;
  ${r.issues.some(i=>i.fix)?'<button class="btn pri" id="applyFix">Apply selected corrections &amp; recheck</button>':""}
  <a class="btn" href="/api/busted/report/${r.id}">Download report</a>${r.corrected?` <a class="btn pri" href="/api/files/${esc(r.corrected)}">Download corrected file</a>`:""}
  <h4>Integrity timeline</h4><div class="tl">${r.history.map(h=>`<div class="ok">${esc(h.event)}<small>${esc(h.t)}</small></div>`).join("")}</div><small class="muted">Green means configured checks passed — not that the document is authentic. Gray means there was not enough evidence.</small>`;icons()}
-async function bustedUpload(f){go("busted");$("#bErr").textContent="";$("#bOut").textContent="Investigating...";const fd=new FormData();fd.append("file",f);try{showBusted(await api("/api/busted/analyze",{method:"POST",body:fd}))}catch(e){$("#bOut").innerHTML="";$("#bErr").textContent=e.message}}
+async function bustedUpload(f){
+ go("busted");$("#bErr").textContent="";
+ const ext=(f.name.split(".").pop()||"").toLowerCase();
+ const localTypes=["csv","xlsx","xls"], textTypes=["pdf","docx","txt"];
+ const phase=localTypes.includes(ext)?"Checking rows, formulas, duplicates and calculations…":textTypes.includes(ext)?"Extracting text and checking selected claims against evidence…":"Reading image and preparing verification…";
+ const out=$("#bOut");out.innerHTML=`<div class="busted-progress" role="status" aria-live="polite"><span class="busted-spinner"></span><span><b>${esc(phase)}</b><small>Large files and external evidence checks can take longer. Results will appear here automatically.</small></span></div>`;
+ const fd=new FormData();fd.append("file",f);
+ const input=$("#bFile");if(input)input.disabled=true;
+ try{showBusted(await api("/api/busted/analyze",{method:"POST",body:fd}))}
+ catch(e){out.innerHTML="";$("#bErr").textContent=e.message}
+ finally{if(input)input.disabled=false}
+}
 $("#bFile").onchange=e=>e.target.files[0]&&bustedUpload(e.target.files[0]);
 $("#bDemo").onclick=async()=>{$("#bErr").textContent="";try{showBusted(await post("/api/busted/demo"))}catch(e){$("#bErr").textContent=e.message}};
-$("#bOut").onclick=async e=>{if(e.target.id!="applyFix")return;const ids=$$(".fixbox:checked").map(x=>+x.dataset.id);try{showBusted(await post("/api/busted/correct",{id:BR.id,ids}))}catch(er){$("#bErr").textContent=er.message}};
+$("#bOut").onclick=async e=>{if(e.target.id!="applyFix")return;const ids=$$(".fixbox:checked").map(x=>+x.dataset.id);if(!ids.length)return errorBox("Select at least one correction first.","Nothing selected");if(!await confirmBox({title:`Apply ${ids.length} correction(s)?`,message:"BUSTED changes the selected cells in a corrected copy, rechecks it, and keeps the original findings in the timeline.",confirmLabel:"Apply & recheck"}))return;try{showBusted(await post("/api/busted/correct",{id:BR.id,ids}))}catch(er){$("#bErr").textContent=er.message}};
 // ----- downloads / settings / tools / assets -----
 async function files(){return api("/api/files")}
 LOAD.downloads=async()=>{const f=await files();$("#dls").innerHTML=f.map(x=>`<div class="tr" style="grid-template-columns:1fr auto auto"><span>${esc(x.name)}</span><small>${(x.size/1024).toFixed(1)} KB</small><a class="btn" href="/api/files/${esc(x.name)}">Download</a></div>`).join("")||'<p class="muted">No generated files yet.</p>'};
@@ -123,12 +150,12 @@ LOAD.settings=async()=>{const h=await api("/api/health");const on=localStorage.g
  $("#memOn").onchange=e=>localStorage.setItem("memon",e.target.checked?"1":"0");
  $("#memAdd").onclick=async()=>{const t=$("#memIn").value;if(!t.trim())return;await post("/api/memory",{text:t});$("#memIn").value="";draw()};
  $("#memList").onclick=async e=>{const d=e.target.closest("[data-del]");if(d){await api("/api/memory?id="+d.dataset.del,{method:"DELETE"});draw()}};
- $("#memClear").onclick=async()=>{if(confirm("Delete all saved memory?")){await api("/api/memory",{method:"DELETE"});draw()}}};
+ $("#memClear").onclick=async()=>{if(await confirmBox({title:"Delete all memory?",message:"All saved notes will be removed. This cannot be undone.",confirmLabel:"Delete all",danger:true})){await api("/api/memory",{method:"DELETE"});draw()}}};
 renderChat();
 
 $("#snapBtn").onclick=async()=>{const u=$("#addrIn").value;const b=$("#xray");b.classList.remove("hidden");if(!u){b.textContent="Enter a URL first.";return}b.textContent="Rendering in Chromium...";
  try{const r=await fetch("/api/snapshot?url="+encodeURIComponent(u));if(!r.ok){const e=await r.json();throw new Error(e.error||r.status)}const url=URL.createObjectURL(await r.blob());b.innerHTML=`<img style="max-width:100%;border-radius:8px" src="${url}">`}catch(e){b.innerHTML=`<span class="err">${esc(e.message)}</span>`}};
-const _set=LOAD.settings;LOAD.settings=async()=>{await _set();$("#setBox").insertAdjacentHTML("afterbegin",`<button class="btn pri" id="selfBtn">Run self-test (Groq, search, Chromium)</button><div id="selfOut"></div><hr style="border-color:var(--bd)">`);
+const _set=LOAD.settings;LOAD.settings=async()=>{await _set();const h=await api("/api/health");if(h.hosted||h.public_demo){$("#setBox").insertAdjacentHTML("afterbegin",`<p class="muted">Live self-test is local-only. Hosted configuration: ${h.groq_key_set?"Groq key configured":"Groq key missing"}; browser mode: ${esc(h.browser_mode)}.</p>`);return}$("#setBox").insertAdjacentHTML("afterbegin",`<button class="btn pri" id="selfBtn">Run self-test (Groq, search, Chromium)</button><div id="selfOut"></div><hr style="border-color:var(--bd)">`);
  $("#selfBtn").onclick=async()=>{$("#selfOut").textContent="Running tests (up to 40s)...";try{const r=await api("/api/selftest");$("#selfOut").innerHTML=r.map(x=>`<div class="iss ${x.ok?"green":"red"}"><b>${x.ok?"PASS":"FAIL"}</b> ${esc(x.name)} <small>${x.ms}ms</small><br>${esc(x.detail)}</div>`).join("")}catch(e){$("#selfOut").textContent=e.message}}};
 
 $("#aGo").onclick=async()=>{$("#aErr").textContent="";try{const r=await post("/api/agent",{goal:$("#aGoal").value,start_url:$("#aUrl").value,criteria:$("#aCrit").value,max_steps:$("#aSteps").value});openMission(r.id)}catch(e){$("#aErr").textContent=e.message}};
@@ -138,4 +165,7 @@ $("#tiles").innerHTML=DEMO.map((d,i)=>`<div class="fc" data-demo="${i}"><i data-
 $("#tiles").onclick=e=>{const c=e.target.closest("[data-demo]");if(!c)return;const u=DEMO[c.dataset.demo][1];u.startsWith("search:")?searchWeb(u.slice(7)):openUrl(u)};
 $("#startBtn").onclick=showStart;icons();
 
-api("/api/health").then(h=>{if(h.browser_mode!=="playwright"){["#aGo","#snapBtn"].forEach(q=>{const b=$(q);b.disabled=true;b.title="Needs Chromium (not enabled in this deployment)"});$("#aErr").textContent="Browser Agent and Chromium snapshot are disabled in this deployment (no Chromium). Everything else works."}}).catch(()=>{});
+api("/api/health").then(h=>{
+ if(h.browser_mode!=="playwright"){["#aGo","#snapBtn"].forEach(q=>{const b=$(q);b.disabled=true;b.title="Needs Chromium (not enabled in this deployment)"});$("#aErr").textContent="Browser Agent and Chromium snapshots require local Chromium. Research and the HTTP reader remain available."}
+ if(h.hosted||h.public_demo){const b=$("#cRun");b.checked=false;b.disabled=true;b.parentElement.title="Server-side execution is disabled for safety. Run generated tests locally.";b.parentElement.lastChild.textContent=" Run tests (local app only; unavailable on hosted service)"}
+}).catch(()=>{});

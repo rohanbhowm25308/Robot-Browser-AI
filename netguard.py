@@ -9,7 +9,7 @@ _tl = threading.local()
 
 def _bad(ip):
     a = ipaddress.ip_address(ip.split("%")[0])
-    return a.is_private or a.is_loopback or a.is_link_local or a.is_reserved or a.is_multicast or a.is_unspecified
+    return not a.is_global or a.is_multicast or a.is_reserved
 
 def resolve_checked(host, port):
     infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM); ips = []
@@ -40,7 +40,7 @@ _uc.create_connection = _guarded
 
 def http_get(url, max_bytes=5 * 1024 * 1024, timeout=15, headers=None, max_redirects=5):
     """GET with manual redirect validation, IP pinning and a hard response-size cap. Returns (final_url, headers, body_bytes, encoding)."""
-    s = requests.Session(); s.trust_env = False; cur = safe_url(url); _tl.on = True
+    cur = safe_url(url); s = requests.Session(); s.trust_env = False; previous = getattr(_tl, "on", False); _tl.on = True
     try:
         for _ in range(max_redirects + 1):
             r = s.get(cur, headers=headers, timeout=timeout, stream=True, allow_redirects=False)
@@ -56,7 +56,9 @@ def http_get(url, max_bytes=5 * 1024 * 1024, timeout=15, headers=None, max_redir
                 if len(buf) > max_bytes: r.close(); raise ValueError("Response exceeds the size limit")
             return cur, r.headers, bytes(buf), r.encoding
         raise ValueError("Too many redirects")
-    finally: _tl.on = False
+    finally:
+        _tl.on = previous
+        s.close()
 
 # ---------------------------------------------------------------------------
 # Connection-level enforcement for Chromium: a local forward proxy that Chromium is forced to use.

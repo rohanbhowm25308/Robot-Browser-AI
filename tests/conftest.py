@@ -2,7 +2,7 @@ import os, sys, json, time, threading, http.server, socketserver, socket, tempfi
 import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-os.environ.update({"HEADLESS": "true", "GROQ_API_KEY": "", "APP_PASSWORD": "", "BROWSER_MODE": "requests"})
+os.environ.update({"HEADLESS": "true", "GROQ_API_KEY": "", "APP_PASSWORD": "", "BROWSER_MODE": "requests", "AUTH_ACCOUNTS": "0"})
 WORK = tempfile.mkdtemp(prefix="rbtest_"); os.environ["RB_TEST_WORK"] = WORK
 import netguard, app as appmod
 appmod.DB = os.path.join(WORK, "t.db"); appmod.OUT = os.path.join(WORK, "out"); os.makedirs(appmod.OUT, exist_ok=True)

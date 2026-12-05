@@ -3,8 +3,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def read(p): return open(os.path.join(ROOT, p), encoding="utf-8").read()
 
 def test_every_selector_id_used_by_js_exists():
-    js, html = read("static/app.js"), read("static/index.html")
-    used = set(re.findall(r'\$\("#([A-Za-z0-9_-]+)"\)', js)); defined = set(re.findall(r'id="([A-Za-z0-9_-]+)"', html + js))
+    js, html = read("static/app.js") + read("static/popup.js"), read("static/index.html")
+    used = set(re.findall(r'\$\("#([A-Za-z0-9_-]+)"\)', js)); defined = set(re.findall(r'id="([A-Za-z0-9_-]+)"', html + js)) | set(re.findall(r'\.id\s*=\s*"([A-Za-z0-9_-]+)"', js))
     assert not (used - defined), f"JS references missing ids: {sorted(used - defined)}"
 
 def test_every_nav_view_has_a_section():
@@ -13,7 +13,7 @@ def test_every_nav_view_has_a_section():
 
 @pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
 def test_javascript_syntax_and_electron_url_policy():
-    assert subprocess.run(["node", "--check", os.path.join(ROOT, "static/app.js")]).returncode == 0
+    for f in ("app.js", "popup.js"): assert subprocess.run(["node", "--check", os.path.join(ROOT, "static", f)]).returncode == 0
     assert subprocess.run(["node", os.path.join(ROOT, "tests/electron_policy.test.js")], capture_output=True, text=True, cwd=ROOT).returncode == 0
 
 def test_env_example_has_no_real_secrets_and_requirements_complete():
