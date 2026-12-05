@@ -110,3 +110,7 @@ main{position:relative}main::before{content:"";position:absolute;inset:0;pointer
 
 .site-tech{color:var(--tx2);font-size:11px;letter-spacing:.1px}
 @media(max-width:620px){.site-foot{gap:8px}.site-tech{width:100%;text-align:center;order:3;font-size:10px}}
+
+/* BUSTED evidence links: readable without changing the dashboard theme. */
+#bOut .busted-source{padding:5px 0 7px 16px;overflow-wrap:anywhere;line-height:1.5}
+#bOut .busted-source a{color:var(--ac2);text-decoration:underline;text-underline-offset:2px}

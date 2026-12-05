@@ -16,5 +16,5 @@
   const safe = u => typeof u === "string" && /^https:\/\/[^\s"'<>]+$/i.test(u.trim());
   const label = { instagram: "Instagram", linkedin: "LinkedIn", github: "GitHub" };
   const links = ["instagram", "linkedin", "github"].filter(k => safe(SITE[k])).map(k => `<a class="soc-i" href="${esc(SITE[k].trim())}" target="_blank" rel="noopener noreferrer" aria-label="${label[k]} - ${esc(SITE.developer)}" title="${label[k]}">${ICON[k]}</a>`).join("");
-  document.querySelectorAll("[data-site-footer]").forEach(f => { f.innerHTML = `<span>Developed by <b>${esc(SITE.developer)}</b></span><span class="site-tech">Built with Python · Flask · JavaScript · Playwright · LangGraph · Groq</span>${links ? `<span class="soc-row">${links}</span>` : ""}`; });
+  document.querySelectorAll("[data-site-footer]").forEach(f => { f.innerHTML = `<span>Developed by <b>${esc(SITE.developer)}</b></span><span class="site-tech">Built with Python · Flask · AI · Machine Learning · Intelligent Automation</span>${links ? `<span class="soc-row">${links}</span>` : ""}`; });
 })();

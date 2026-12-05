@@ -35,7 +35,7 @@
 <section id="v-gtm" class="view pad"><div class="sh"><h2>GTM Architect</h2></div><div class="card"><textarea id="gIn" rows="4" placeholder="Describe your product, audience and goal..."></textarea><button class="btn pri" id="gGo"><i data-lucide="rocket"></i> Build launch plan</button><p id="gErr" class="err"></p><div id="gOut" class="md"></div></div></section>
 
 <section id="v-busted" class="view pad"><div class="sh"><h2>BUSTED AI <small class="muted">Upload. Investigate. Detect. Correct. Verify.</small></h2></div>
-<div class="card"><label class="drop"><i data-lucide="upload"></i> Upload CSV, Excel, PDF, DOCX, TXT or image<input type="file" id="bFile" hidden></label> <button class="btn" id="bDemo">Try sample file</button><p id="bErr" class="err"></p><div id="bOut"></div></div></section>
+<div class="card"><label class="drop"><i data-lucide="upload"></i> Upload CSV, Excel, PDF, DOCX, TXT or image<input type="file" id="bFile" accept=".csv,.xlsx,.xls,.pdf,.docx,.txt,.png,.jpg,.jpeg,.webp" hidden></label> <button class="btn" id="bDemo">Try sample file</button><p class="muted"><small>Spreadsheet checks run on the server without an AI request. Text and image review uses an external AI service and selected public search queries; avoid uploading confidential documents. Results cover the stated checks only.</small></p><p id="bErr" class="err" role="alert"></p><div id="bOut"></div></div></section>
 
 <section id="v-history" class="view pad"><div class="sh"><h2>History</h2></div><div id="hist" class="table"></div></section>
 <section id="v-downloads" class="view pad"><div class="sh"><h2>Downloads</h2></div><div id="dls" class="table"></div></section>

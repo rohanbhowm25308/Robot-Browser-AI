@@ -107,29 +107,33 @@ $("#cGo").onclick=async()=>{const button=$("#cGo");button.disabled=true;$("#cErr
 // ----- gtm -----
 $("#gGo").onclick=async()=>{const button=$("#gGo");button.disabled=true;$("#gErr").textContent="";$("#gOut").textContent="Building plan...";try{const j=await post("/api/gtm",{product:$("#gIn").value});$("#gOut").innerHTML=md(j.markdown)+`<p><a class="btn pri" href="/api/files/${esc(j.file)}">Download .md</a></p>`}catch(e){$("#gOut").innerHTML="";$("#gErr").textContent=e.message}finally{button.disabled=false}};
 // ----- BUSTED -----
-let BR=null;const LBL={green:"Verified",red:"Confirmed error",yellow:"Suspicious / review",gray:"Cannot verify"};
-function showBusted(r){BR=r;const cnt=s=>r.checks.filter(c=>c.status==s).length;
- $("#bOut").innerHTML=`<div class="iss gray"><b>Not proof of authenticity.</b> BUSTED shows consistency checks and evidence-backed findings only. Verified means the checks passed, not that the file is genuine.</div><h3>${esc(r.filename)} ${r.rows?`<small class="muted">${r.rows} rows</small>`:""}</h3><div class="row" style="align-items:center"><div class="score">${r.score}%</div><div><b>Validation checks passed</b> <small>(automated checks only - not an authenticity or trust score)</small><br><small>${["green","red","yellow","gray"].map(s=>`<span class="st ${s}"></span>${cnt(s)} ${LBL[s]}`).join(" &nbsp; ")}</small></div></div>
- <h4>Checks</h4>${r.checks.map(c=>`<div><span class="st ${c.status}"></span><b>${esc(c.name)}</b> <small>${esc(c.detail)}</small></div>`).join("")}
- <h4>Detected issues</h4>${r.issues.map(i=>`<div class="iss ${i.status}">${i.fix?`<input type="checkbox" class="fixbox" data-id="${i.id}" checked> `:""}<b>${esc(i.title)}</b><br>${esc(i.detail)}${i.fix?`<br><small>Suggested correction: ${esc(i.fix.column)} → ${esc(i.fix.value)} (row ${i.fix.row+2})</small>`:""}</div>`).join("")||"<p>No issues found.</p>"}
+let BR=null,bustedBusy=false;const LBL={green:"Check passed",red:"Arithmetic mismatch",yellow:"Needs review",gray:"Cannot verify"};
+const safeEvidenceUrl=u=>{try{const p=new URL(u);return ["http:","https:"].includes(p.protocol)&&!p.username&&!p.password?p.href:""}catch{return ""}};
+function evidenceLinks(sources){return (sources||[]).map(s=>{const url=safeEvidenceUrl(s.url);return url?`<div class="busted-source"><small>Source: <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(s.title||url)}</a>${s.quote?`<br>Evidence: “${esc(s.quote)}”`:""}</small></div>`:""}).join("")}
+function showBusted(r){BR=r;const cnt=s=>r.checks.filter(c=>c.status==s).length;const elapsed=Number.isFinite(r.elapsed_ms)?`<small class="muted">Server analysis: ${(r.elapsed_ms/1000).toFixed(2)} s</small>`:"";
+ $("#bOut").innerHTML=`<div class="iss gray"><b>Evidence-based review, not authenticity proof.</b> Only the listed checks and selected claims were assessed. A passed check does not guarantee that the entire document is correct.</div><h3>${esc(r.filename)} ${Number.isInteger(r.rows)?`<small class="muted">${r.rows} rows</small>`:""}</h3>${elapsed}<div class="row" style="align-items:center"><div class="score">${r.score==null?"N/A":esc(r.score)+"%"}</div><div><b>Validation checks passed</b> <small>(among non-gray checks; not a trust score)</small><br><small>${["green","red","yellow","gray"].map(s=>`<span class="st ${s}"></span>${cnt(s)} ${LBL[s]}`).join(" &nbsp; ")}</small></div></div>
+ <h4>Checks</h4>${r.checks.map(c=>`<div><span class="st ${Object.hasOwn(LBL,c.status)?c.status:"gray"}"></span><b>${esc(c.name)}</b> <small>${esc(c.detail)}</small>${evidenceLinks(c.sources)}</div>`).join("")}
+ <h4>Detected issues</h4>${r.issues.map(i=>`<div class="iss ${Object.hasOwn(LBL,i.status)?i.status:"gray"}">${i.fix?`<input type="checkbox" class="fixbox" data-id="${Number(i.id)}" checked> `:""}<b>${esc(i.title)}</b><br>${esc(i.detail)}${i.fix?`<br><small>Suggested correction: ${esc(i.fix.column)} → ${esc(i.fix.value)} (row ${i.fix.row+2})</small>`:""}</div>`).join("")||"<p>No issues found in the completed checks. Unchecked content may still contain errors.</p>"}
  ${r.issues.some(i=>i.fix)?'<button class="btn pri" id="applyFix">Apply selected corrections &amp; recheck</button>':""}
- <a class="btn" href="/api/busted/report/${r.id}">Download report</a>${r.corrected?` <a class="btn pri" href="/api/files/${esc(r.corrected)}">Download corrected file</a>`:""}
- <h4>Integrity timeline</h4><div class="tl">${r.history.map(h=>`<div class="ok">${esc(h.event)}<small>${esc(h.t)}</small></div>`).join("")}</div><small class="muted">Green means configured checks passed — not that the document is authentic. Gray means there was not enough evidence.</small>`;icons()}
+ <a class="btn" href="/api/busted/report/${encodeURIComponent(r.id)}">Download report</a>${r.corrected?` <a class="btn pri" href="/api/files/${encodeURIComponent(r.corrected)}">Download corrected file</a>`:""}
+ <h4>Integrity timeline</h4><div class="tl">${r.history.map(h=>`<div class="ok">${esc(h.event)}<small>${esc(h.t)}</small></div>`).join("")}</div><small class="muted">Gray means the check was inconclusive or not applicable. Review source dates and context before relying on a finding.</small>`;icons()}
+function setBustedBusy(on){bustedBusy=on;[$("#bFile"),$("#bDemo"),$("#applyFix"),...$$(".bfile")].filter(Boolean).forEach(b=>b.disabled=on)}
+function bustedProgress(phase){$("#bOut").innerHTML=`<div class="busted-progress" role="status" aria-live="polite"><span class="busted-spinner"></span><span><b>${esc(phase)}</b><small>Local checks run immediately; external evidence may take longer. Unavailable evidence will be marked cannot verify.</small></span></div>`}
 async function bustedUpload(f){
+ if(bustedBusy)return;
  go("busted");$("#bErr").textContent="";
  const ext=(f.name.split(".").pop()||"").toLowerCase();
- const localTypes=["csv","xlsx","xls"], textTypes=["pdf","docx","txt"];
- const phase=localTypes.includes(ext)?"Checking rows, formulas, duplicates and calculations…":textTypes.includes(ext)?"Extracting text and checking selected claims against evidence…":"Reading image and preparing verification…";
- const out=$("#bOut");out.innerHTML=`<div class="busted-progress" role="status" aria-live="polite"><span class="busted-spinner"></span><span><b>${esc(phase)}</b><small>Large files and external evidence checks can take longer. Results will appear here automatically.</small></span></div>`;
- const fd=new FormData();fd.append("file",f);
- const input=$("#bFile");if(input)input.disabled=true;
+ if(!["csv","xlsx","xls","pdf","docx","txt","png","jpg","jpeg","webp"].includes(ext)){ $("#bErr").textContent="Unsupported file type.";return; }
+ if(f.size>20*1024*1024){$("#bErr").textContent="File exceeds the 20 MB upload limit.";return;}
+ const phase=["csv","xlsx","xls"].includes(ext)?"Checking data and calculations…":["pdf","docx","txt"].includes(ext)?"Extracting text and checking selected public claims…":"Reading image text and checking evidence…";
+ BR=null;setBustedBusy(true);bustedProgress(phase);const fd=new FormData();fd.append("file",f);
  try{showBusted(await api("/api/busted/analyze",{method:"POST",body:fd}))}
- catch(e){out.innerHTML="";$("#bErr").textContent=e.message}
- finally{if(input)input.disabled=false}
+ catch(e){$("#bOut").innerHTML="";$("#bErr").textContent=e.message}
+ finally{$("#bFile").value="";setBustedBusy(false)}
 }
-$("#bFile").onchange=e=>e.target.files[0]&&bustedUpload(e.target.files[0]);
-$("#bDemo").onclick=async()=>{$("#bErr").textContent="";try{showBusted(await post("/api/busted/demo"))}catch(e){$("#bErr").textContent=e.message}};
-$("#bOut").onclick=async e=>{if(e.target.id!="applyFix")return;const ids=$$(".fixbox:checked").map(x=>+x.dataset.id);if(!ids.length)return errorBox("Select at least one correction first.","Nothing selected");if(!await confirmBox({title:`Apply ${ids.length} correction(s)?`,message:"BUSTED changes the selected cells in a corrected copy, rechecks it, and keeps the original findings in the timeline.",confirmLabel:"Apply & recheck"}))return;try{showBusted(await post("/api/busted/correct",{id:BR.id,ids}))}catch(er){$("#bErr").textContent=er.message}};
+$("#bFile").onchange=e=>{const f=e.target.files[0];if(f)bustedUpload(f);e.target.value=""};
+$("#bDemo").onclick=async()=>{if(bustedBusy)return;setBustedBusy(true);BR=null;$("#bErr").textContent="";bustedProgress("Checking sample data…");try{showBusted(await post("/api/busted/demo"))}catch(e){$("#bOut").innerHTML="";$("#bErr").textContent=e.message}finally{setBustedBusy(false)}};
+$("#bOut").onclick=async e=>{if(e.target.id!="applyFix"||bustedBusy||!BR)return;const ids=$$(".fixbox:checked").map(x=>+x.dataset.id);if(!ids.length)return errorBox("Select at least one correction first.","Nothing selected");setBustedBusy(true);try{if(!await confirmBox({title:`Apply ${ids.length} correction(s)?`,message:"BUSTED changes the selected cells in a corrected copy and rechecks the results. Review the arithmetic assumptions before applying.",confirmLabel:"Apply & recheck"}))return;$("#bErr").textContent="";showBusted(await post("/api/busted/correct",{id:BR.id,ids}))}catch(er){$("#bErr").textContent=er.message}finally{setBustedBusy(false)}};
 // ----- downloads / settings / tools / assets -----
 async function files(){return api("/api/files")}
 LOAD.downloads=async()=>{const f=await files();$("#dls").innerHTML=f.map(x=>`<div class="tr" style="grid-template-columns:1fr auto auto"><span>${esc(x.name)}</span><small>${(x.size/1024).toFixed(1)} KB</small><a class="btn" href="/api/files/${esc(x.name)}">Download</a></div>`).join("")||'<p class="muted">No generated files yet.</p>'};

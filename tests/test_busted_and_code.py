@@ -15,9 +15,10 @@ def test_total_row_hidden_sheet_formula_checks(client):
     assert names["Total row equals column sums"] == "red" and names["Hidden sheets / rows / columns"] == "yellow" and names["Formulas"] == "yellow" and names["Authenticity"] == "gray"
 
 def test_four_statuses_are_kept_separate_and_unsupported_claims_are_gray(client, appm, llm, monkeypatch):
-    monkeypatch.setattr(appm, "ddg", lambda q, n=4: [{"title": "E", "url": "https://x.test", "snippet": "The Eiffel Tower is 330 metres tall"}])
-    seq = [{"claims": ["The Eiffel Tower is 330 m tall"]}, {"status": "verified", "explanation": "ok", "suggestion": "", "quote": "totally invented words not in evidence"}]
-    monkeypatch.setattr(appm, "llm_json", lambda m: seq.pop(0))
+    monkeypatch.setattr(appm, "busted_search", lambda q, n: [{"url": "https://x.test"}])
+    monkeypatch.setattr(appm, "busted_source", lambda u, q: {"url":u,"title":"E","text":"The Eiffel Tower is 330 metres tall."})
+    seq = [{"claims": [{"claim":"The Eiffel Tower is 330 m tall","quote":"The Eiffel Tower is 330 m tall.","query":"Eiffel Tower height"}]}, {"results":[{"id":1,"status":"supported","source_id":"1-1","explanation":"ok","quote":"totally invented words not in evidence"}]}]
+    monkeypatch.setattr(appm, "busted_json", lambda m: seq.pop(0))
     r = client.post("/api/busted/analyze", headers=H_, data={"file": (io.BytesIO(b"The Eiffel Tower is 330 m tall."), "a.txt")}).json
     assert any(c["status"] == "gray" and c["name"].startswith("Claim") for c in r["checks"]) and not any(c["status"] == "green" and c["name"].startswith("Claim") for c in r["checks"])
 
